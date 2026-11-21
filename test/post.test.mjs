@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fakeFetch, baseJob } from "./helpers.mjs";
+import { fakeFetch, baseJob, noSleep } from "./helpers.mjs";
 import { runJob } from "../post.mjs";
 
 const env = { PORTAL_URL: "https://portal.test", WORKER_SECRET: "WS" };
@@ -58,7 +58,7 @@ test("passes needsYou through for private TikTok posts", async () => {
 
 test("exits 1 when the result cannot be reported", async () => {
   const f = fakeFetch((url, init) => ((init.method || "GET") === "GET" ? { body: baseJob() } : { status: 500, body: {} }));
-  const code = await runJob("42", { fetch: f, env, log: () => {}, uploaders: { youtube: async () => ({ platformPostId: "x" }) } });
+  const code = await runJob("42", { fetch: f, env, log: () => {}, sleep: noSleep, uploaders: { youtube: async () => ({ platformPostId: "x" }) } });
   assert.equal(code, 1);
 });
 

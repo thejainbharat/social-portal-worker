@@ -34,11 +34,12 @@ export async function runJob(jobId, { fetch = globalThis.fetch, env = process.en
   } catch (err) {
     result = { ok: false, error: String(err?.message || "Upload failed.").slice(0, 300) };
     if (err?.reconnect) result.reconnect = true;
+    if (err?.committed) result.committed = true;
     log(`job ${jobId} failed`);
   }
 
   try {
-    await report(jobId, result, { fetch, env });
+    await report(jobId, result, { fetch, env, sleep });
     return 0;
   } catch {
     log(`job ${jobId} report failed`);
