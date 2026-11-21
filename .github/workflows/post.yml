@@ -1,0 +1,31 @@
+name: post
+
+on:
+  workflow_dispatch:
+    inputs:
+      job_id:
+        description: "Portal post id"
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: job-${{ inputs.job_id }}
+  cancel-in-progress: false
+
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Post
+        env:
+          PORTAL_URL: ${{ secrets.PORTAL_URL }}
+          WORKER_SECRET: ${{ secrets.WORKER_SECRET }}
+          JOB_ID: ${{ inputs.job_id }}
+        run: node post.mjs "$JOB_ID"
