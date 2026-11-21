@@ -25,7 +25,7 @@ test("starts, uploads and finishes a Page reel in order", async () => {
   const res = await uploadFacebook(baseJob({ platform: "facebook" }), { fetch: f, sleep: noSleep });
   assert.equal(res.platformPostId, "V7");
   const steps = f.calls
-    .filter((c) => !c.url.pathname.startsWith("/drive/") && !c.url.pathname.endsWith("/V7"))
+    .filter((c) => !c.url.pathname.startsWith("/drive/") && !(c.url.hostname === "graph.facebook.com" && c.url.pathname.endsWith("/V7")))
     .map((c) => (c.url.hostname === "rupload.facebook.com" ? "upload" : c.body.upload_phase));
   assert.deepEqual(steps, ["start", "upload", "finish"]);
   const finish = f.calls.find((c) => c.body?.upload_phase === "finish");
