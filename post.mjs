@@ -4,8 +4,10 @@
 import { getJob, report } from "./lib/portal.js";
 import { uploadYouTube } from "./lib/upload/youtube.js";
 import { uploadInstagram } from "./lib/upload/instagram.js";
+import { uploadTikTok } from "./lib/upload/tiktok.js";
+import { uploadFacebook } from "./lib/upload/facebook.js";
 
-export const UPLOADERS = { youtube: uploadYouTube, instagram: uploadInstagram };
+export const UPLOADERS = { youtube: uploadYouTube, instagram: uploadInstagram, tiktok: uploadTikTok, facebook: uploadFacebook };
 
 export async function runJob(jobId, { fetch = globalThis.fetch, env = process.env, log = console.log, uploaders = UPLOADERS, sleep } = {}) {
   if (!/^\d+$/.test(String(jobId))) {
