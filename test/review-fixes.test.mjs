@@ -56,9 +56,9 @@ test("a TikTok status timeout after the upload is marked as possibly posted", as
 
 test("a network error while Instagram publishes is marked as possibly posted", async () => {
   const f = fakeFetch((url, init) => {
-    if (url.pathname.startsWith("/drive/")) return { text: "B" };
-    if (url.pathname.endsWith("/EXT1/media")) return { body: { id: "C1", uri: "https://rupload.facebook.com/ig-api-upload/v23.0/C1" } };
-    if (url.hostname === "rupload.facebook.com") return { body: {} };
+    if (url.pathname.endsWith("/permissions")) return { body: { id: "P" } };
+    if (url.pathname.endsWith("/permissions/P")) return { status: 204 };
+    if (url.pathname.endsWith("/EXT1/media")) return { body: { id: "C1" } };
     if (url.pathname.endsWith("/C1")) return { body: { status_code: "FINISHED" } };
     if (url.pathname.endsWith("/media_publish")) throw new TypeError("fetch failed");
     return { status: 404, body: {} };
@@ -68,13 +68,16 @@ test("a network error while Instagram publishes is marked as possibly posted", a
 
 test("an Instagram publish refused with an error answer is a normal failure", async () => {
   const f = fakeFetch((url) => {
-    if (url.pathname.startsWith("/drive/")) return { text: "B" };
-    if (url.pathname.endsWith("/EXT1/media")) return { body: { id: "C1", uri: "https://rupload.facebook.com/ig-api-upload/v23.0/C1" } };
-    if (url.hostname === "rupload.facebook.com") return { body: {} };
+    if (url.pathname.endsWith("/permissions")) return { body: { id: "P" } };
+    if (url.pathname.endsWith("/permissions/P")) return { status: 204 };
+    if (url.pathname.endsWith("/EXT1/media")) return { body: { id: "C1" } };
     if (url.pathname.endsWith("/C1")) return { body: { status_code: "FINISHED" } };
     return { status: 400, body: { error: { message: "media not ready", code: 9007 } } };
   });
-  await assert.rejects(uploadInstagram(baseJob({ platform: "instagram" }), { fetch: f, sleep: noSleep }), (e) => !e.committed);
+  await assert.rejects(
+    uploadInstagram(baseJob({ platform: "instagram" }), { fetch: f, sleep: noSleep }),
+    (e) => !e.committed && /media not ready/.test(e.message)
+  );
 });
 
 test("the worker passes 'possibly posted' to the portal", async () => {

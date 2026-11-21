@@ -3,51 +3,57 @@ import assert from "node:assert/strict";
 import { fakeFetch, baseJob, noSleep } from "./helpers.mjs";
 import { uploadInstagram } from "../lib/upload/instagram.js";
 
-function igFake(statuses) {
+// Instagram Login accounts only accept a link to the video, so the robot shares the Drive file by link
+// for a few minutes, gives Instagram the direct download link, and removes the sharing afterwards.
+function igFake(statuses, { failPublish = false } = {}) {
   let poll = 0;
   return fakeFetch((url, init) => {
-    if (url.pathname.startsWith("/drive/")) return { text: "VIDEOBYTES" };
-    if (url.hostname === "graph.instagram.com" && url.pathname.endsWith("/EXT1/media") && init.method === "POST") {
-      return { body: { id: "C1", uri: "https://rupload.facebook.com/ig-api-upload/v23.0/C1" } };
-    }
-    if (url.hostname === "rupload.facebook.com") return { body: { success: true } };
-    if (url.pathname.endsWith("/C1") && (init.method || "GET") === "GET") return { body: { status_code: statuses[Math.min(poll++, statuses.length - 1)] } };
-    if (url.pathname.endsWith("/EXT1/media_publish")) return { body: { id: "MEDIA9" } };
+    const method = init.method || "GET";
+    if (url.hostname === "www.googleapis.com" && url.pathname.endsWith("/permissions") && method === "POST") return { body: { id: "PERM1" } };
+    if (url.hostname === "www.googleapis.com" && url.pathname.endsWith("/permissions/PERM1") && method === "DELETE") return { status: 204 };
+    if (url.hostname === "graph.instagram.com" && url.pathname.endsWith("/EXT1/media") && method === "POST") return { body: { id: "C1" } };
+    if (url.hostname === "graph.instagram.com" && url.pathname.endsWith("/C1")) return { body: { status_code: statuses[Math.min(poll++, statuses.length - 1)] } };
+    if (url.pathname.endsWith("/EXT1/media_publish")) return failPublish ? { status: 400, body: { error: { message: "nope" } } } : { body: { id: "MEDIA9" } };
     return { status: 404, body: { error: { message: "unhandled" } } };
   });
 }
 
-test("creates a resumable reel container, uploads, waits and publishes", async () => {
+test("shares the video by link, gives Instagram the link, waits, publishes and unshares", async () => {
   const f = igFake(["IN_PROGRESS", "FINISHED"]);
   const res = await uploadInstagram(baseJob({ platform: "instagram" }), { fetch: f, sleep: noSleep });
   assert.equal(res.platformPostId, "MEDIA9");
+  const share = f.calls.find((c) => c.url.pathname.endsWith("/permissions") && c.method === "POST");
+  assert.equal(share.url.pathname, "/drive/v3/files/file1/permissions");
+  assert.deepEqual(share.body, { type: "anyone", role: "reader" });
+  assert.equal(share.headers.authorization, "Bearer DRIVE-SECRET");
   const create = f.calls.find((c) => c.url.pathname.endsWith("/EXT1/media"));
   assert.equal(create.body.media_type, "REELS");
-  assert.equal(create.body.upload_type, "resumable");
+  assert.equal(create.body.video_url, "https://drive.usercontent.google.com/download?id=file1&export=download&confirm=t");
   assert.equal(create.body.caption, "PRIVATE CAPTION");
-  const up = f.calls.find((c) => c.url.hostname === "rupload.facebook.com");
-  assert.equal(up.headers.authorization, "OAuth ACCESS-SECRET");
-  assert.equal(up.headers.offset, "0");
-  assert.equal(up.headers.file_size, "3000");
-  assert.equal(f.calls.filter((c) => c.url.hostname === "graph.instagram.com" && c.url.pathname.endsWith("/C1")).length, 2);
+  assert.equal(create.headers.authorization, "Bearer ACCESS-SECRET");
   const pub = f.calls.find((c) => c.url.pathname.endsWith("/media_publish"));
   assert.equal(pub.body.creation_id, "C1");
+  const order = f.calls.map((c) => (c.method === "DELETE" ? "unshare" : c.url.pathname.endsWith("/media_publish") ? "publish" : null)).filter(Boolean);
+  assert.deepEqual(order, ["unshare", "publish"]);
 });
 
-test("stops when Instagram reports an error status", async () => {
+test("removes the link sharing even when Instagram fails", async () => {
   const f = igFake(["ERROR"]);
   await assert.rejects(uploadInstagram(baseJob({ platform: "instagram" }), { fetch: f, sleep: noSleep }), /Instagram could not process the video/);
+  assert.ok(f.calls.some((c) => c.method === "DELETE" && c.url.pathname.endsWith("/permissions/PERM1")));
 });
 
-test("gives up after 10 minutes of waiting", async () => {
+test("gives up after 10 minutes of waiting, and unshares", async () => {
   const f = igFake(["IN_PROGRESS"]);
   await assert.rejects(uploadInstagram(baseJob({ platform: "instagram" }), { fetch: f, sleep: noSleep }), /Instagram took too long/);
+  assert.ok(f.calls.some((c) => c.method === "DELETE"));
 });
 
-test("can stop before publishing, for the free live check", async () => {
+test("can stop before publishing, for the free check", async () => {
   const f = igFake(["FINISHED"]);
   const res = await uploadInstagram(baseJob({ platform: "instagram" }), { fetch: f, sleep: noSleep, skipPublish: true });
   assert.equal(res.platformPostId, null);
   assert.equal(res.containerId, "C1");
   assert.equal(f.calls.some((c) => c.url.pathname.endsWith("/media_publish")), false);
+  assert.ok(f.calls.some((c) => c.method === "DELETE"));
 });
