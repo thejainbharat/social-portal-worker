@@ -34,6 +34,18 @@ test("starts, uploads and finishes a Page reel in order", async () => {
   const up = f.calls.find((c) => c.url.hostname === "rupload.facebook.com");
   assert.equal(up.headers.authorization, "OAuth ACCESS-SECRET");
   assert.equal(up.headers.file_size, "3000");
+  // Facebook rejects a streamed (chunked) upload unless Content-Length is sent (seen live 22 Nov 2026).
+  assert.equal(up.headers["content-length"], "3000");
+});
+
+test("shows Facebook's upload error text instead of a bare status", async () => {
+  const f = fakeFetch((url) => {
+    if (url.pathname.startsWith("/drive/")) return { text: "B" };
+    if (url.pathname.endsWith("/video_reels")) return { body: { video_id: "V7", upload_url: "https://rupload.facebook.com/video-upload/v23.0/V7" } };
+    if (url.hostname === "rupload.facebook.com") return { status: 400, body: { debug_info: { retriable: false, type: "ParameterValidationError", message: "Invalid Header format" } } };
+    return { status: 404, body: {} };
+  });
+  await assert.rejects(uploadFacebook(baseJob({ platform: "facebook" }), { fetch: f, sleep: noSleep }), /Facebook said: Invalid Header format/);
 });
 
 test("stops on a processing error", async () => {
