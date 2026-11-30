@@ -1,6 +1,7 @@
 // Entry point: node post.mjs <jobId>
 // Fetches one posting job from the portal, streams the video (or pictures) from Drive to the platform, reports back.
-// Logs print only "job <id> ok" or "job <id> failed": never tokens, captions, file names or account ids.
+// Logs print only "job <id> ok", "job <id> failed" and short notes such as "job <id> cover not used (Instagram 400)":
+// never tokens, captions, file names or account ids.
 import { getJob, report } from "./lib/portal.js";
 import { uploadYouTube } from "./lib/upload/youtube.js";
 import { uploadInstagram } from "./lib/upload/instagram.js";
@@ -32,7 +33,8 @@ export async function runJob(jobId, { fetch = globalThis.fetch, env = process.en
     if ((job.kind === "carousel" || job.kind === "photo") && !PICTURE_PLATFORMS.includes(job.platform)) {
       throw Object.assign(new Error(`A ${job.kind} cannot be posted on ${job.platform}.`), { name: "UploadError" });
     }
-    const done = await upload(job, { fetch, sleep });
+    // log: uploaders may add one short note (a cover or thumbnail that was skipped), never tokens or captions.
+    const done = await upload(job, { fetch, sleep, log });
     result = { ok: true, platformPostId: done.platformPostId };
     if (done.needsYou) result.needsYou = true;
     log(`job ${jobId} ok`);
