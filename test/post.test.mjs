@@ -68,3 +68,41 @@ test("refuses a job id that is not a number", async () => {
   assert.equal(code, 1);
   assert.equal(f.calls.length, 0);
 });
+
+test("tries the job fetch again after a 500 or a network error, then posts (10 Dec 2026 lost fetch)", async () => {
+  let gets = 0;
+  const f = fakeFetch((url, init) => {
+    if ((init.method || "GET") === "GET") {
+      gets++;
+      if (gets === 1) throw new TypeError("fetch failed");
+      if (gets === 2) return { status: 500, body: { error: "Could not build the job." } };
+      return { body: baseJob() };
+    }
+    return { body: { ok: true } };
+  });
+  const out = capture();
+  const code = await runJob("42", { fetch: f, env, log: out.log, uploaders: { youtube: async () => ({ platformPostId: "yt1" }) }, sleep: noSleep });
+  assert.equal(code, 0);
+  assert.equal(gets, 3);
+  assert.ok(out.lines.includes("job 42 ok"));
+});
+
+test("a 4xx job answer is final and its reason is logged", async () => {
+  let gets = 0;
+  const f = fakeFetch((url, init) => { gets++; return { status: 409, body: { error: "That post is not waiting to be sent." } }; });
+  const out = capture();
+  const code = await runJob("42", { fetch: f, env, log: out.log, uploaders: {}, sleep: noSleep });
+  assert.equal(code, 1);
+  assert.equal(gets, 1);
+  assert.ok(out.lines.some((l) => l === "job 42 could not be fetched (portal job fetch 409: That post is not waiting to be sent.)"), out.lines.join("|"));
+});
+
+test("gives up after 3 failed fetches and says why", async () => {
+  let gets = 0;
+  const f = fakeFetch(() => { gets++; return { status: 502, body: {} }; });
+  const out = capture();
+  const code = await runJob("42", { fetch: f, env, log: out.log, uploaders: {}, sleep: noSleep });
+  assert.equal(code, 1);
+  assert.equal(gets, 3);
+  assert.ok(out.lines.some((l) => l.startsWith("job 42 could not be fetched (portal job fetch 502")));
+});

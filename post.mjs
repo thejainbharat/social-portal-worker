@@ -19,9 +19,9 @@ export async function runJob(jobId, { fetch = globalThis.fetch, env = process.en
   }
   let job;
   try {
-    job = await getJob(jobId, { fetch, env });
-  } catch {
-    log(`job ${jobId} could not be fetched`);
+    job = await getJob(jobId, { fetch, env, sleep });
+  } catch (err) {
+    log(`job ${jobId} could not be fetched (${String(err?.message || "").slice(0, 160)})`);
     return 1;
   }
   for (const secret of [job.accessToken, job.driveToken]) if (secret) log(`::add-mask::${secret}`);
