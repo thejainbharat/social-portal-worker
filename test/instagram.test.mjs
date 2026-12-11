@@ -57,3 +57,46 @@ test("can stop before publishing, for the free check", async () => {
   assert.equal(f.calls.some((c) => c.url.pathname.endsWith("/media_publish")), false);
   assert.ok(f.calls.some((c) => c.method === "DELETE"));
 });
+
+// 9 to 11 Dec 2026: media_publish answered "Application request limit reached" but the post went live; retries
+// posted the same carousel 5 to 7 times.
+function publishErrorFake(afterStatus, { mediaList = true } = {}) {
+  let published = false;
+  return fakeFetch((url, init) => {
+    const method = init.method || "GET";
+    if (url.hostname === "www.googleapis.com" && url.pathname.endsWith("/permissions") && method === "POST") return { body: { id: "PERM1" } };
+    if (url.hostname === "www.googleapis.com" && method === "DELETE") return { status: 204 };
+    if (url.pathname.endsWith("/EXT1/media") && method === "POST") return { body: { id: "C1" } };
+    if (url.pathname.endsWith("/EXT1/media") && method === "GET") return mediaList ? { body: { data: [{ id: "LIVE7" }] } } : { status: 400, body: { error: { message: "Application request limit reached" } } };
+    if (url.pathname.endsWith("/C1")) {
+      if (!published) return { body: { status_code: "FINISHED" } };
+      return afterStatus === "LIMIT" ? { status: 400, body: { error: { code: 4, message: "Application request limit reached" } } } : { body: { status_code: afterStatus } };
+    }
+    if (url.pathname.endsWith("/EXT1/media_publish")) { published = true; return { status: 400, body: { error: { code: 4, message: "Application request limit reached" } } }; }
+    return { status: 404, body: {} };
+  });
+}
+
+test("a publish error on a post that went live counts as posted", async () => {
+  const res = await uploadInstagram(baseJob({ platform: "instagram" }), { fetch: publishErrorFake("PUBLISHED"), sleep: noSleep });
+  assert.equal(res.platformPostId, "LIVE7");
+});
+
+test("a publish error on a post that went live is still posted when the id lookup fails", async () => {
+  const res = await uploadInstagram(baseJob({ platform: "instagram" }), { fetch: publishErrorFake("PUBLISHED", { mediaList: false }), sleep: noSleep });
+  assert.equal(res.platformPostId, null);
+});
+
+test("a publish error on a container that did not publish is a normal error (safe to retry)", async () => {
+  await assert.rejects(
+    uploadInstagram(baseJob({ platform: "instagram" }), { fetch: publishErrorFake("FINISHED"), sleep: noSleep }),
+    (err) => /request limit/.test(err.message) && !err.committed
+  );
+});
+
+test("a publish error that cannot be checked is committed (never retried by the portal)", async () => {
+  await assert.rejects(
+    uploadInstagram(baseJob({ platform: "instagram" }), { fetch: publishErrorFake("LIMIT"), sleep: noSleep }),
+    (err) => /request limit/.test(err.message) && err.committed === true
+  );
+});
